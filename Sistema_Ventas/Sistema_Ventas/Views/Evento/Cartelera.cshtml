@@ -149,7 +149,7 @@
 
                         @if (!string.IsNullOrEmpty(evento.Imagen))
                         {
-                            <img src="@evento.Imagen"
+                            <img src="@Url.Content(evento.Imagen)"
                                  class="card-img-top"
                                  alt="@evento.Nombre"
                                  style="height: 220px; object-fit: cover;" />
