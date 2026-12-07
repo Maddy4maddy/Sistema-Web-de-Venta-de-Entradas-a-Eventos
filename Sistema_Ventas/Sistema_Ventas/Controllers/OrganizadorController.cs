@@ -10,11 +10,14 @@ namespace Sistema_Ventas.Controllers
     public class OrganizadorController : Controller
     {
         private readonly OrganizadorEventoService organizadorEventoService;
+        private readonly IWebHostEnvironment entorno;
 
         public OrganizadorController(
-            OrganizadorEventoService organizadorEventoService)
+            OrganizadorEventoService organizadorEventoService,
+            IWebHostEnvironment entorno)
         {
             this.organizadorEventoService = organizadorEventoService;
+            this.entorno = entorno;
         }
 
         [HttpGet]
@@ -55,6 +58,25 @@ namespace Sistema_Ventas.Controllers
         public async Task<IActionResult> GuardarEvento(
             EventoOrganizadorViewModel modelo)
         {
+            int idOrganizador = ObtenerIdOrganizador();
+            if (modelo.IdEvento < 0)
+            {
+                return NotFound();
+            }
+
+            if (modelo.IdEvento > 0)
+            {
+                var eventoActual = await organizadorEventoService
+                    .ObtenerEventoParaEditar(modelo.IdEvento, idOrganizador);
+
+                if (eventoActual == null)
+                {
+                    return NotFound();
+                }
+
+                modelo.Imagen = eventoActual.Imagen;
+            }
+
             if (modelo.Sectores == null || modelo.Sectores.Count == 0)
             {
                 ModelState.AddModelError(
@@ -69,41 +91,83 @@ namespace Sistema_Ventas.Controllers
                     "La fecha del evento debe ser futura.");
             }
 
+            string? extensionImagen = null;
+            if (modelo.ArchivoImagen != null)
+            {
+                extensionImagen = await ValidarImagen(modelo.ArchivoImagen);
+            }
+
             if (!ModelState.IsValid)
             {
                 return MostrarFormulario(modelo);
             }
 
-            int idOrganizador = ObtenerIdOrganizador();
-
-            if (modelo.IdEvento == 0)
+            string? imagenAnterior = modelo.Imagen;
+            string? rutaArchivo = null;
+            if (extensionImagen != null)
             {
-                await organizadorEventoService.CrearEvento(
-                    modelo,
-                    idOrganizador);
-
-                TempData["Mensaje"] =
-                    "El evento se guardó como borrador. Puedes publicarlo desde Mis eventos.";
-            }
-            else
-            {
-                bool actualizado = await organizadorEventoService.ActualizarEvento(
-                    modelo,
-                    idOrganizador);
-
-                if (!actualizado)
+                try
+                {
+                    (modelo.Imagen, rutaArchivo) = await GuardarImagen(
+                        modelo.ArchivoImagen!, extensionImagen);
+                }
+                catch (IOException)
                 {
                     ModelState.AddModelError(
-                        string.Empty,
-                        "No se guardaron los cambios. Revisa los sectores y sus aforos.");
-
+                        nameof(modelo.ArchivoImagen),
+                        "No se pudo guardar la imagen. Inténtalo de nuevo.");
                     return MostrarFormulario(modelo);
                 }
-
-                TempData["Mensaje"] = "El evento se actualizó.";
+                catch (UnauthorizedAccessException)
+                {
+                    ModelState.AddModelError(
+                        nameof(modelo.ArchivoImagen),
+                        "No se pudo guardar la imagen. Revisa los permisos del servidor.");
+                    return MostrarFormulario(modelo);
+                }
             }
 
-            return RedirectToAction(nameof(MisEventos));
+            bool guardado = false;
+            try
+            {
+                if (modelo.IdEvento == 0)
+                {
+                    await organizadorEventoService.CrearEvento(
+                        modelo,
+                        idOrganizador);
+
+                    TempData["Mensaje"] =
+                        "El evento se guardó como borrador. Puedes publicarlo desde Mis eventos.";
+                }
+                else
+                {
+                    bool actualizado = await organizadorEventoService.ActualizarEvento(
+                        modelo,
+                        idOrganizador);
+
+                    if (!actualizado)
+                    {
+                        modelo.Imagen = imagenAnterior;
+                        ModelState.AddModelError(
+                            string.Empty,
+                            "No se guardaron los cambios. Revisa los sectores y sus aforos.");
+
+                        return MostrarFormulario(modelo);
+                    }
+
+                    TempData["Mensaje"] = "El evento se actualizó.";
+                }
+
+                guardado = true;
+                return RedirectToAction(nameof(MisEventos));
+            }
+            finally
+            {
+                if (!guardado && rutaArchivo != null && System.IO.File.Exists(rutaArchivo))
+                {
+                    System.IO.File.Delete(rutaArchivo);
+                }
+            }
         }
 
         [HttpPost]
@@ -136,6 +200,81 @@ namespace Sistema_Ventas.Controllers
                 : "No se encontró el evento.";
 
             return RedirectToAction(nameof(MisEventos));
+        }
+
+        private async Task<string?> ValidarImagen(IFormFile archivo)
+        {
+            const int tamanoMaximo = 5 * 1024 * 1024;
+            string extension = Path.GetExtension(archivo.FileName)
+                .ToLowerInvariant();
+
+            if (archivo.Length == 0 || archivo.Length > tamanoMaximo)
+            {
+                ModelState.AddModelError(
+                    nameof(EventoOrganizadorViewModel.ArchivoImagen),
+                    "La imagen debe pesar entre 1 byte y 5 MB.");
+                return null;
+            }
+
+            if (extension != ".jpg" && extension != ".jpeg" && extension != ".png")
+            {
+                ModelState.AddModelError(
+                    nameof(EventoOrganizadorViewModel.ArchivoImagen),
+                    "Selecciona una imagen JPG o PNG.");
+                return null;
+            }
+
+            byte[] firma = new byte[8];
+            await using Stream contenido = archivo.OpenReadStream();
+            int leidos = await contenido.ReadAtLeastAsync(
+                firma, firma.Length, throwOnEndOfStream: false);
+
+            bool esPng = extension == ".png" && leidos == 8
+                && firma.AsSpan().SequenceEqual(
+                    new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
+            bool esJpeg = extension != ".png" && leidos == 8
+                && firma[0] == 255 && firma[1] == 216 && firma[2] == 255;
+
+            if (!esPng && !esJpeg)
+            {
+                ModelState.AddModelError(
+                    nameof(EventoOrganizadorViewModel.ArchivoImagen),
+                    "El archivo no corresponde a una imagen JPG o PNG válida.");
+                return null;
+            }
+
+            return esPng ? ".png" : ".jpg";
+        }
+
+        private async Task<(string Imagen, string RutaArchivo)> GuardarImagen(
+            IFormFile archivo,
+            string extension)
+        {
+            string carpeta = Path.Combine(
+                entorno.WebRootPath ?? Path.Combine(entorno.ContentRootPath, "wwwroot"),
+                "img", "eventos");
+            Directory.CreateDirectory(carpeta);
+
+            string nombreArchivo = $"{Guid.NewGuid():N}{extension}";
+            string rutaArchivo = Path.Combine(carpeta, nombreArchivo);
+
+            try
+            {
+                await using FileStream destino = new FileStream(
+                    rutaArchivo, FileMode.CreateNew, FileAccess.Write);
+                await archivo.CopyToAsync(destino);
+            }
+            catch
+            {
+                if (System.IO.File.Exists(rutaArchivo))
+                {
+                    System.IO.File.Delete(rutaArchivo);
+                }
+
+                throw;
+            }
+
+            return ($"~/img/eventos/{nombreArchivo}", rutaArchivo);
         }
 
         private IActionResult MostrarFormulario(

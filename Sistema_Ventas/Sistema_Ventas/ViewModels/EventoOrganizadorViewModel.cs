@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using System.ComponentModel.DataAnnotations;
 
 namespace Sistema_Ventas.ViewModels
@@ -29,7 +30,10 @@ namespace Sistema_Ventas.ViewModels
         public string Ciudad { get; set; } = string.Empty;
 
         [StringLength(500)]
+        [BindNever]
         public string? Imagen { get; set; }
+
+        public IFormFile? ArchivoImagen { get; set; }
 
         public List<SectorEventoViewModel> Sectores { get; set; } = new()
         {

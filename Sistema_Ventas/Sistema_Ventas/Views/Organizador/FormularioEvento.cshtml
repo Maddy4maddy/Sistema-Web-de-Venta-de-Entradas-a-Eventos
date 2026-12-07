@@ -11,7 +11,8 @@
 
     <form asp-controller="Organizador"
           asp-action="GuardarEvento"
-          method="post">
+          method="post"
+          enctype="multipart/form-data">
 
         <input asp-for="IdEvento" type="hidden" />
 
@@ -56,9 +57,25 @@
         </div>
 
         <div class="mb-4">
-            <label asp-for="Imagen" class="form-label">Ruta de la imagen</label>
-            <input asp-for="Imagen" class="form-control" />
-            <span asp-validation-for="Imagen" class="text-danger"></span>
+            <label asp-for="ArchivoImagen" class="form-label">Imagen del evento</label>
+            @if (!string.IsNullOrWhiteSpace(Model.Imagen))
+            {
+                <div class="mb-2">
+                    <img src="@Url.Content(Model.Imagen)"
+                         alt="Imagen actual de @Model.Nombre"
+                         class="img-fluid rounded"
+                         style="max-height: 180px;" />
+                </div>
+            }
+            <input asp-for="ArchivoImagen"
+                   type="file"
+                   accept=".jpg,.jpeg,.png,image/jpeg,image/png"
+                   aria-describedby="ayudaImagen"
+                   class="form-control" />
+            <div id="ayudaImagen" class="form-text">
+                JPG o PNG, hasta 5 MB. Si no eliges otra imagen, se conserva la actual.
+            </div>
+            <span asp-validation-for="ArchivoImagen" class="text-danger"></span>
         </div>
 
         <hr />

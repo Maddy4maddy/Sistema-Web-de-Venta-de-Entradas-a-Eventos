@@ -17,7 +17,7 @@
         <div class="col-md-7">
             @if (!string.IsNullOrEmpty(evento.Imagen))
             {
-                <img src="@evento.Imagen" class="img-fluid rounded mb-3" alt="@evento.Nombre" style="max-height: 400px; object-fit: cover; width: 100%;" />
+                <img src="@Url.Content(evento.Imagen)" class="img-fluid rounded mb-3" alt="@evento.Nombre" style="max-height: 400px; object-fit: cover; width: 100%;" />
             }
             else
             {
